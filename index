@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <!-- Tailwind CSS CDN 로드 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 한글 폰트 (Noto Sans KR) 로드 -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght=300;400;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      background-color: #f7f9fb;
+    }
+  </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen">
+
+  <div class="max-w-4xl mx-auto bg-white shadow-xl rounded-xl p-6 md:p-10">
+    <header class="text-center mb-8">
+      <h1 class="text-4xl font-extrabold text-blue-800 tracking-tight flex items-center justify-center">
+        <span class="mr-3">🏇</span>
+        경마 베팅 시뮬레이션 게임
+      </h1>
+      <p class="text-gray-500 mt-2 text-lg">당신의 배팅 감각을 시험해보세요!</p>
+    </p>
+    </header>
+
+    <!-- 사용자 잔액 및 개발자 정보 -->
+    <div class="flex flex-col sm:flex-row justify-between items-center bg-blue-50 border-l-4 border-blue-500 p-4 rounded-lg mb-8 shadow-sm">
+      <div class="text-xl font-bold text-gray-700">
+        현재 잔액: <span id="userBalance" class="text-blue-600">100,000</span> KRW
+      </div>
+      <div class="text-sm text-gray-500 mt-2 sm:mt-0">
+        개발자: 창녕옥야중학교 이우준
+      </div>
+    </div>
+    
+    <!-- 경주마 및 배당률 목록 -->
+    <h2 class="text-2xl font-semibold text-gray-800 mb-4 border-b pb-2">오늘의 경주마 (배당률)</h2>
+    <div id="horsesContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+      <div class="col-span-1 md:col-span-2 text-center py-8 text-gray-500" id="loadingMessage">
+        경주마 정보를 로드 중입니다...
+      </div>
+    </div>
+    
+    <!-- 베팅 섹션 -->
+    <h2 class="text-2xl font-semibold text-gray-800 mb-4 border-b pb-2">베팅하기</h2>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <!-- 말 선택 -->
+      <div class="md:col-span-1">
+        <label for="horseSelect" class="block text-sm font-medium text-gray-700 mb-1">경주마 선택</label>
+        <select id="horseSelect" class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 transition duration-150">
+          <option value="" disabled selected>말을 선택해주세요</option>
+        </select>
+      </div>
+      
+      <!-- 금액 입력 -->
+      <div class="md:col-span-1">
+        <label for="betAmount" class="block text-sm font-medium text-gray-700 mb-1">베팅 금액 (KRW)</label>
+        <input type="number" id="betAmount" min="1000" step="1000" placeholder="최소 1,000원"
+               class="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 transition duration-150">
+      </div>
+      
+      <!-- 베팅 버튼 -->
+      <div class="md:col-span-1 flex items-end">
+        <button id="placeBetButton" onclick="placeBet()"
+                class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg shadow-md transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled>
+          베팅 시작
+        </button>
+      </div>
+    </div>
+
+    <!-- 결과 표시 영역 -->
+    <div id="resultArea" class="mt-8 pt-6 border-t border-gray-200 hidden">
+      <h3 class="text-2xl font-bold text-center mb-4" id="resultTitle">경주 결과</h3>
+      <div id="resultContent" class="bg-gray-100 p-6 rounded-lg text-center shadow-inner">
+        <!-- 결과 내용이 여기에 표시됨 -->
+      </div>
+    </div>
+
+    <!-- 로딩 모달 -->
+    <div id="loadingModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex justify-center items-center z-50 hidden">
+      <div class="bg-white p-8 rounded-lg shadow-2xl flex items-center">
+        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mr-4"></div>
+        <p class="text-lg font-medium text-gray-700">경주 시뮬레이션 중...</p>
+      </div>
+    </div>
+
+    <!-- 메시지 모달 (Alert/Confirm 대체) -->
+    <div id="messageModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex justify-center items-center z-50 hidden">
+      <div class="bg-white p-6 rounded-xl shadow-2xl max-w-sm w-full transform transition-all duration-300 scale-95">
+        <h4 id="modalTitle" class="text-xl font-bold text-gray-800 mb-3">알림</h4>
+        <p id="modalMessage" class="text-gray-600 mb-5"></p>
+        <div class="flex justify-end">
+          <button onclick="closeModal()" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg transition duration-150">
+            확인
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- 전역 변수 및 초기화 ---
+    const INITIAL_BALANCE = 100000;
+    let userBalance = INITIAL_BALANCE;
+    let horsesData = [];
+    let retryAttempt = 0;
+    // MAX_RETRIES를 150으로 증가시켜 최대 대기 시간을 약 300초 (5분)로 설정
+    const MAX_RETRIES = 150; 
+
+    // --- 유틸리티 함수 ---
+    function formatCurrency(amount) {
+      // 숫자를 한국 화폐 형식으로 포맷
+      return new Intl.NumberFormat('ko-KR').format(amount);
+    }
+
+    function showModal(title, message) {
+        document.getElementById('modalTitle').textContent = title;
+        document.getElementById('modalMessage').textContent = message;
+        document.getElementById('messageModal').classList.remove('hidden');
+    }
+
+    function closeModal() {
+        document.getElementById('messageModal').classList.add('hidden');
+    }
+
+    function showLoading(show) {
+      document.getElementById('loadingModal').classList.toggle('hidden', !show);
+      document.getElementById('placeBetButton').disabled = show || userBalance <= 0;
+    }
+
+    function updateBalanceUI() {
+      const balanceEl = document.getElementById('userBalance');
+      balanceEl.textContent = formatCurrency(userBalance);
+      // 잔액이 초기 잔액보다 적으면 빨간색으로 표시
+      if (userBalance < INITIAL_BALANCE) {
+        balanceEl.classList.remove('text-blue-600');
+        balanceEl.classList.add('text-red-600');
+      } else {
+        balanceEl.classList.remove('text-red-600');
+        balanceEl.classList.add('text-blue-600');
+      }
+    }
+
+    /**
+     * Apps Script 환경 (google.script.run)이 준비되었는지 확인하고 데이터를 로드합니다.
+     */
+    function checkAndLoad() {
+      const messageEl = document.getElementById('loadingMessage');
+      
+      // google.script.run 객체가 정의되었는지 확인합니다.
+      if (typeof google !== 'undefined' && typeof google.script !== 'undefined' && typeof google.script.run !== 'undefined') {
+        // 성공적으로 로드됨
+        loadRaceData();
+        return;
+      }
+      
+      // 로딩 실패
+      if (retryAttempt >= MAX_RETRIES) {
+          // 메시지를 업데이트하여 약 300초 대기 시간을 반영
+          messageEl.textContent = "Apps Script 환경 로드에 실패했습니다. (약 300초 이상 대기) 페이지를 새로고침하거나 Apps Script의 배포 설정을 확인해 주세요.";
+          document.getElementById('placeBetButton').disabled = true;
+          document.getElementById('horseSelect').disabled = true;
+          document.getElementById('betAmount').disabled = true;
+          // 실패 시 사용자에게 모달로 오류를 알림
+          showModal('오류: 서버 연결 실패', '경주마 목록을 가져오는 데 실패했습니다. Apps Script 환경 로딩이 지연되거나 실패했을 수 있습니다. 페이지를 새로고침하거나 Apps Script 서버 코드를 확인해 주세요.');
+          console.error("Failed to load Apps Script environment after multiple retries.");
+          return;
+      }
+
+      // 재시도
+      retryAttempt++;
+      // 고정된 지연 시간(2000ms)을 사용하여 총 대기 시간을 약 300초로 제한
+      const fixedDelay = 2000; 
+      messageEl.textContent = `경주마 정보를 로드 중입니다... (재시도 ${retryAttempt}/${MAX_RETRIES}, ${fixedDelay}ms 후)`;
+      console.warn(`google.script.run is not defined. Retrying in ${fixedDelay}ms.`);
+      setTimeout(checkAndLoad, fixedDelay);
+    }
+    
+    // --- 경주마 정보 로드 (Apps Script 호출) ---
+    function loadRaceData() {
+      document.getElementById('loadingMessage').textContent = "경주마 정보를 로드 중입니다...";
+      google.script.run
+        .withSuccessHandler(renderHorses)
+        .withFailureHandler(handleServerError)
+        .getInitialData();
+    }
+
+    function renderHorses(horses) {
+      horsesData = horses;
+      const container = document.getElementById('horsesContainer');
+      const select = document.getElementById('horseSelect');
+      container.innerHTML = '';
+      select.innerHTML = '<option value="" disabled selected>말을 선택해주세요</option>';
+
+      if (horses.length === 0) {
+        // 경주마 목록이 비어 있는 경우
+        container.innerHTML = '<div class="col-span-1 md:col-span-2 text-center py-8 text-red-500 font-semibold">⚠️ 경주마 목록을 서버에서 가져왔지만 비어 있습니다. Apps Script의 `getInitialData` 함수를 확인해 주세요.</div>';
+        document.getElementById('placeBetButton').disabled = true;
+        document.getElementById('horseSelect').disabled = true;
+        document.getElementById('betAmount').disabled = true;
+        showModal('데이터 오류', '서버에서 유효한 경주마 목록을 받지 못했습니다. 게임을 시작할 수 없습니다.');
+        return;
+      }
+
+
+      horses.forEach(horse => {
+        // 말 목록 카드 렌더링
+        const card = document.createElement('div');
+        card.className = 'bg-white border border-gray-200 p-4 rounded-xl shadow-md flex items-center justify-between transition duration-150 hover:shadow-lg';
+        card.innerHTML = `
+          <div class="flex items-center">
+            <span class="text-2xl mr-3">🐴</span>
+            <span class="text-lg font-medium text-gray-800">${horse.name}</span>
+          </div>
+          <div class="text-right">
+            <span class="text-sm font-semibold text-gray-500">배당률</span>
+            <span class="text-2xl font-extrabold text-red-600 ml-2">${horse.odds.toFixed(2)}</span>
+            <span class="text-lg text-red-600">배</span>
+          </div>
+        `;
+        container.appendChild(card);
+
+        // 베팅 선택 드롭다운 옵션 렌더링
+        const option = document.createElement('option');
+        option.value = horse.id;
+        option.textContent = `${horse.name} (${horse.odds.toFixed(2)}배)`;
+        select.appendChild(option);
+      });
+
+      document.getElementById('loadingMessage').classList.add('hidden');
+      document.getElementById('placeBetButton').disabled = false;
+    }
+
+    // --- 베팅 실행 ---
+    function placeBet() {
+      // google.script.run의 유효성 검사는 checkAndLoad에서 이미 처리되었지만, 안전을 위해 다시 확인합니다.
+      if (typeof google === 'undefined' || typeof google.script === 'undefined' || typeof google.script.run === 'undefined') {
+          showModal('오류', 'Apps Script 통신 모듈이 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.');
+          return;
+      }
+
+      const horseId = parseInt(document.getElementById('horseSelect').value);
+      const betAmount = parseInt(document.getElementById('betAmount').value);
+
+      if (isNaN(horseId) || horseId <= 0) {
+        showModal('오류', '베팅할 경주마를 선택해주세요.');
+        return;
+      }
+      if (isNaN(betAmount) || betAmount < 1000 || betAmount % 1000 !== 0) {
+        showModal('오류', '베팅 금액을 1,000원 단위로 정확히 입력해주세요.');
+        return;
+      }
+      if (betAmount > userBalance) {
+        showModal('오류', `잔액이 부족합니다. (현재 잔액: ${formatCurrency(userBalance)} KRW)`);
+        return;
+      }
+
+      showLoading(true);
+
+      const betData = { horseId: horseId, betAmount: betAmount };
+      // Apps Script 서버 함수 호출 (simulateRace)
+      google.script.run
+        .withSuccessHandler(handleRaceResult)
+        .withFailureHandler(handleServerError)
+        .simulateRace(betData);
+    }
+
+    // --- 경주 결과 처리 ---
+    function handleRaceResult(result) {
+      showLoading(false);
+      const resultArea = document.getElementById('resultArea');
+      const resultContent = document.getElementById('resultContent');
+      // 드롭다운의 현재 선택 값으로 찾지 않고, 함수 호출 시 보냈던 horseId를 기반으로 horsesData에서 찾습니다.
+      const selectedId = parseInt(document.getElementById('horseSelect').value);
+      const selectedHorse = horsesData.find(h => h.id === selectedId); 
+      const betAmount = parseInt(document.getElementById('betAmount').value);
+
+      if (result.error) {
+        showModal('시뮬레이션 오류', result.error);
+        return;
+      }
+
+      // 순수 손익을 잔액에 반영 (resultAmount는 이미 순수 이익/손실)
+      userBalance += result.resultAmount; 
+      updateBalanceUI();
+
+      let resultText = '';
+      let winLossClass = '';
+      let resultTitle = '';
+
+      if (result.isWin) {
+        const pureProfit = result.resultAmount;
+        const totalWinnings = betAmount + pureProfit; // 베팅액 + 순수 이익
+
+        resultTitle = '🎉 축하합니다! 승리! 🎉';
+        winLossClass = 'text-green-700 bg-green-100 border-green-400';
+        resultText = `
+          <p class="text-xl font-bold mb-3">당첨마: <span class="text-green-600">${result.winnerName} (${result.winnerOdds.toFixed(2)}배)</span></p>
+          <p class="text-lg">당신의 베팅 (<span class="font-bold">${selectedHorse.name}</span>, ${formatCurrency(betAmount)}원) 성공!</p>
+          <p class="text-2xl font-extrabold mt-4">순수 이익: <span class="text-green-600">+${formatCurrency(pureProfit)}</span> KRW</p>
+          <p class="text-lg mt-2">총 상금 (이익 + 베팅액): ${formatCurrency(totalWinnings)} KRW</p>
+        `;
+      } else {
+        const loss = Math.abs(result.resultAmount);
+
+        resultTitle = '😭 아쉽습니다! 패배... 😭';
+        winLossClass = 'text-red-700 bg-red-100 border-red-400';
+        resultText = `
+          <p class="text-xl font-bold mb-3">당첨마: <span class="text-red-600">${result.winnerName} (${result.winnerOdds.toFixed(2)}배)</span></p>
+          <p class="text-lg">당신의 베팅 (<span class="font-bold">${selectedHorse.name}</span>, ${formatCurrency(betAmount)}원) 실패.</p>
+          <p class="text-2xl font-extrabold mt-4">손실: <span class="text-red-600">-${formatCurrency(loss)}</span> KRW</p>
+          <p class="text-lg mt-2">다음 기회에 다시 도전해보세요!</p>
+        `;
+      }
+
+      document.getElementById('resultTitle').textContent = resultTitle;
+      resultContent.className = `p-6 rounded-xl text-center shadow-inner border-2 ${winLossClass}`;
+      resultContent.innerHTML = resultText;
+      resultArea.classList.remove('hidden');
+
+      // 잔액이 0 이하면 게임 종료 메시지 및 베팅 버튼 비활성화
+      if (userBalance <= 0) {
+        showModal('게임 종료', '잔액이 모두 소진되었습니다. 다시 시작하려면 페이지를 새로고침(F5)하세요.');
+        document.getElementById('placeBetButton').disabled = true;
+      }
+    }
+
+    // --- 서버 오류 처리 ---
+    function handleServerError(error) {
+      showLoading(false);
+      showModal('서버 오류', '요청 처리 중 오류가 발생했습니다: ' + error.message);
+      console.error("Apps Script Error:", error);
+    }
+
+    // --- 초기화 ---
+    document.addEventListener('DOMContentLoaded', () => {
+      updateBalanceUI();
+      // DOM 로드 후 Apps Script 환경이 준비될 시간을 충분히 주기 위해 500ms 지연 후 검사 시작
+      setTimeout(checkAndLoad, 500); 
+    });
+  </script>
+</body>
+</html>
